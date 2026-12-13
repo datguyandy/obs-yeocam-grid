@@ -53,6 +53,9 @@ struct yeocam_beat {
 	uint32_t history_count;
 	float prev_energy;
 
+	double intervals[5];
+	uint32_t interval_count, interval_pos;
+	double bpm;             /* Smoothed tempo from detected onsets, independent of callback timing. */
 	double time;            /* seconds of audio processed */
 	double last_beat_time;  /* seconds */
 	double last_sound_time; /* seconds */

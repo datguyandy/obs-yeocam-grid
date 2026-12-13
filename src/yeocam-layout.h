@@ -38,6 +38,13 @@ enum yeocam_mirror {
 	YEOCAM_MIRROR_ALTERNATE = 2,
 };
 
+enum yeocam_transition {
+	YEOCAM_CUT,
+	YEOCAM_SLIDE,
+	YEOCAM_POP,
+	YEOCAM_PUNCH,
+};
+
 struct yeocam_layout_params {
 	uint32_t count;
 	uint32_t columns; /* 0 = derive from rows, or auto */
@@ -58,6 +65,13 @@ struct yeocam_tile {
 	uint32_t sx, sy, sw, sh;
 	bool mirrored;
 };
+
+float yeocam_safe_gap(const struct yeocam_layout_params *p);
+
+/* Both arrays have room for YEOCAM_MAX_TILES. Returns the number to draw,
+ * including shrinking tiles from the previous layout. Progress is in [0,1]. */
+uint32_t yeocam_animate(struct yeocam_tile *tiles, uint32_t count, const struct yeocam_tile *from, uint32_t previous,
+			enum yeocam_transition mode, float progress);
 
 /* Computes up to YEOCAM_MAX_TILES tiles. Returns the number of tiles written. */
 uint32_t yeocam_layout_compute(const struct yeocam_layout_params *p, struct yeocam_tile *tiles);

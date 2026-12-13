@@ -89,6 +89,22 @@ runs:
 
         .github/scripts/Build-Windows.ps1 @BuildArgs
 
+    - name: Run Yeocam regression tests
+      shell: bash
+      working-directory: ${{ inputs.workingDirectory }}
+      env:
+        CONFIG: ${{ inputs.config }}
+      run: |
+        case "$RUNNER_OS" in
+          Windows) build=build_x64 ;;
+          Linux) build=build_x86_64 ;;
+          macOS)
+            build=build_macos
+            cmake --build "$build" --config "$CONFIG" --target layout-test beat-test sequence-test
+            ;;
+        esac
+        ctest --test-dir "$build" -C "$CONFIG" --output-on-failure --no-tests=error
+
     - name: Create Summary 📊
       if: contains(fromJSON('["Linux", "macOS"]'),runner.os)
       shell: zsh --no-rcs --errexit --pipefail {0}

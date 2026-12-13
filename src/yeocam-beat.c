@@ -55,17 +55,54 @@ void yeocam_beat_set_params(struct yeocam_beat *b, int sensitivity, int min_inte
 	b->min_interval = (float)min_interval_ms / 1000.0f;
 }
 
-static bool end_window(struct yeocam_beat *b)
+/* A rolling median filters isolated extra kicks and missed beats. Take the
+ * reciprocal only after smoothing the inter-onset intervals. */
+static void update_tempo(struct yeocam_beat *b)
+{
+	const double interval = b->time - b->last_beat_time;
+	if (interval < 0.2 || interval > 1.5) {
+		b->interval_count = b->interval_pos = 0;
+		b->bpm = 0;
+		return;
+	}
+	const uint32_t capacity = sizeof(b->intervals) / sizeof(b->intervals[0]);
+	b->intervals[b->interval_pos] = interval;
+	b->interval_pos = (b->interval_pos + 1) % capacity;
+	if (b->interval_count < capacity)
+		b->interval_count++;
+	double sorted[5];
+	for (uint32_t i = 0; i < b->interval_count; i++) {
+		uint32_t j = i;
+		while (j && sorted[j - 1] > b->intervals[i]) {
+			sorted[j] = sorted[j - 1];
+			j--;
+		}
+		sorted[j] = b->intervals[i];
+	}
+	const uint32_t n = b->interval_count;
+	const double median = (sorted[(n - 1) / 2] + sorted[n / 2]) / 2.0;
+	double total = 0;
+	uint32_t kept = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		if (fabs(sorted[i] - median) <= median * 0.25) {
+			total += sorted[i];
+			kept++;
+		}
+	}
+	b->bpm = 60.0 / (kept ? total / kept : median);
+}
+
+static bool end_window(struct yeocam_beat *b, bool detect)
 {
 	const float n = (float)b->win_frames;
 	const float energy = b->win_bass / n;
 	const float full = b->win_full / n;
 	bool beat = false;
 
-	if (full > SOUND_FLOOR_POWER)
+	if (detect && full > SOUND_FLOOR_POWER)
 		b->last_sound_time = b->time;
 
-	if (b->history_count >= MIN_HISTORY) {
+	if (detect && b->history_count >= MIN_HISTORY) {
 		/* Onset: bass energy jumps well above the trough just before it. */
 		float sum = 0.0f;
 		for (uint32_t i = 0; i < ONSET_WINDOWS; i++)
@@ -74,6 +111,7 @@ static bool end_window(struct yeocam_beat *b)
 
 		if (energy > BEAT_FLOOR_POWER && energy > before * b->threshold && energy > b->prev_energy &&
 		    b->time - b->last_beat_time >= b->min_interval) {
+			update_tempo(b);
 			beat = true;
 			b->last_beat_time = b->time;
 		}
@@ -119,7 +157,7 @@ uint32_t yeocam_beat_process(struct yeocam_beat *b, const float *const *channels
 		b->win_full += x * x;
 		b->time += dt;
 
-		if (++b->win_frames >= b->win_size && end_window(b))
+		if (++b->win_frames >= b->win_size && end_window(b, true))
 			beats++;
 	}
 
@@ -128,13 +166,19 @@ uint32_t yeocam_beat_process(struct yeocam_beat *b, const float *const *channels
 
 void yeocam_beat_skip(struct yeocam_beat *b, uint32_t frames)
 {
-	for (uint32_t i = 0; i < frames; i++) {
-		b->lp1 += b->lp_alpha * (0.0f - b->lp1);
-		b->lp2 += b->lp_alpha * (b->lp1 - b->lp2);
-		b->win_bass += b->lp2 * b->lp2;
-		b->time += 1.0 / b->sample_rate;
-		if (++b->win_frames >= b->win_size)
-			end_window(b);
+	/* Drop any partial onset on mute. Its energy must not advance tempo or
+	 * suppress the first audible kick after unmute. Retain the window clock. */
+	if (!frames)
+		return;
+	b->lp1 = b->lp2 = b->win_bass = b->win_full = 0;
+	while (frames) {
+		const uint32_t left = b->win_size - b->win_frames;
+		const uint32_t chunk = frames < left ? frames : left;
+		b->time += (double)chunk / b->sample_rate;
+		frames -= chunk;
+		b->win_frames += chunk;
+		if (b->win_frames == b->win_size)
+			end_window(b, false);
 	}
 }
 

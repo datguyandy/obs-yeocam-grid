@@ -53,6 +53,17 @@ static void grid_shape(const struct yeocam_layout_params *p, uint32_t n, uint32_
 	*rows = (n + c - 1) / c;
 }
 
+float yeocam_safe_gap(const struct yeocam_layout_params *p)
+{
+	if (!p->count)
+		return 0.0f;
+	uint32_t cols, rows;
+	grid_shape(p, p->count > YEOCAM_MAX_TILES ? YEOCAM_MAX_TILES : p->count, &cols, &rows);
+	const float max_x = (p->out_w - (float)cols) / (float)(cols + 1);
+	const float max_y = (p->out_h - (float)rows) / (float)(rows + 1);
+	return fmaxf(0.0f, fminf(p->gap, floorf(fminf(max_x, max_y))));
+}
+
 uint32_t yeocam_layout_compute(const struct yeocam_layout_params *p, struct yeocam_tile *tiles)
 {
 	uint32_t n = p->count;
@@ -64,10 +75,10 @@ uint32_t yeocam_layout_compute(const struct yeocam_layout_params *p, struct yeoc
 	uint32_t cols, rows;
 	grid_shape(p, n, &cols, &rows);
 
-	const float gap = p->gap < 0.0f ? 0.0f : p->gap;
+	const float gap = yeocam_safe_gap(p);
 	const float cell_w = (p->out_w - gap * (float)(cols + 1)) / (float)cols;
 	const float cell_h = (p->out_h - gap * (float)(rows + 1)) / (float)rows;
-	if (cell_w < 1.0f || cell_h < 1.0f)
+	if (cell_w <= 0.0f || cell_h <= 0.0f)
 		return 0;
 
 	const float fx = clampf(p->focus_x, 0.0f, 1.0f);
@@ -105,10 +116,8 @@ uint32_t yeocam_layout_compute(const struct yeocam_layout_params *p, struct yeoc
 	struct yeocam_tile proto = {0};
 	proto.w = tile_w;
 	proto.h = tile_h;
-	proto.sw = to_px(reg_w, src_w);
-	proto.sh = to_px(reg_h, src_h);
-	if (proto.sw == 0 || proto.sh == 0)
-		return 0;
+	proto.sw = to_px(fmaxf(1.0f, reg_w), src_w);
+	proto.sh = to_px(fmaxf(1.0f, reg_h), src_h);
 	proto.sx = to_px((p->src_w - (float)proto.sw) * fx, src_w - proto.sw);
 	proto.sy = to_px((p->src_h - (float)proto.sh) * fy, src_h - proto.sh);
 
@@ -131,4 +140,64 @@ uint32_t yeocam_layout_compute(const struct yeocam_layout_params *p, struct yeoc
 	}
 
 	return n;
+}
+
+static void scale_tile(struct yeocam_tile *tile, float scale)
+{
+	tile->x += 0.5f * tile->w * (1.0f - scale);
+	tile->y += 0.5f * tile->h * (1.0f - scale);
+	tile->w *= scale;
+	tile->h *= scale;
+}
+
+static void punch(struct yeocam_tile *t, float amount)
+{
+	/* Zoom inside the crop. The destination stays inside the source bounds. */
+	const uint32_t dx = (uint32_t)((float)t->sw * amount);
+	const uint32_t dy = (uint32_t)((float)t->sh * amount);
+	t->sx += dx;
+	t->sy += dy;
+	t->sw -= 2 * dx;
+	t->sh -= 2 * dy;
+}
+
+uint32_t yeocam_animate(struct yeocam_tile *tiles, uint32_t count, const struct yeocam_tile *from, uint32_t previous,
+			enum yeocam_transition mode, float progress)
+{
+	if (progress >= 1.0f || mode == YEOCAM_CUT)
+		return count;
+	progress = fmaxf(0.0f, progress);
+	const float remaining = 1.0f - progress;
+	const float k = remaining * remaining * remaining;
+	if (mode == YEOCAM_PUNCH) {
+		for (uint32_t i = 0; i < count; i++)
+			punch(&tiles[i], 0.055f * k);
+		return count;
+	}
+
+	const float weight = mode == YEOCAM_SLIDE ? k : remaining * remaining;
+	for (uint32_t i = 0; i < count; i++) {
+		struct yeocam_tile *t = &tiles[i];
+		if (i < previous) {
+			const struct yeocam_tile *a = &from[i];
+			t->x += (a->x - t->x) * weight;
+			t->y += (a->y - t->y) * weight;
+			t->w += (a->w - t->w) * weight;
+			t->h += (a->h - t->h) * weight;
+			t->sx = (uint32_t)((float)t->sx + ((float)a->sx - (float)t->sx) * weight + 0.5f);
+			t->sy = (uint32_t)((float)t->sy + ((float)a->sy - (float)t->sy) * weight + 0.5f);
+			t->sw = (uint32_t)((float)t->sw + ((float)a->sw - (float)t->sw) * weight + 0.5f);
+			t->sh = (uint32_t)((float)t->sh + ((float)a->sh - (float)t->sh) * weight + 0.5f);
+		} else {
+			scale_tile(t, 1.0f - weight);
+		}
+		if (mode == YEOCAM_POP)
+			punch(t, 0.24f * progress * remaining);
+	}
+	/* Retiring tiles remain drawable until the end of the transition. */
+	for (uint32_t i = count; i < previous; i++) {
+		tiles[i] = from[i];
+		scale_tile(&tiles[i], weight);
+	}
+	return previous > count ? previous : count;
 }

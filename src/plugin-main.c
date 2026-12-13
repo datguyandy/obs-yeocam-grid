@@ -44,10 +44,16 @@ bool obs_module_load(void)
 void obs_module_post_load(void)
 {
 	yeocam_websocket_register();
+#ifdef YEOCAM_DOCK
+	yeocam_dock_register();
+#endif
 }
 
 void obs_module_unload(void)
 {
+#ifdef YEOCAM_DOCK
+	yeocam_dock_unregister();
+#endif
 	yeocam_websocket_unregister();
 	obs_log(LOG_INFO, "plugin unloaded");
 }
