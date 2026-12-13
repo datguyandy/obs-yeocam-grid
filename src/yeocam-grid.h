@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #pragma once
 
 #include <obs-module.h>
+#include "yeocam-sequence.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -52,7 +53,33 @@ extern "C" {
 #define S_MIN_INTERVAL "beat_min_interval"
 #define S_SILENCE_RESET "silence_reset"
 
-#define YEOCAM_MAX_SEQUENCE 16
+#define S_ZERO_SOLO "zero_solo_gap"
+#define S_TRANSITION "transition"
+#define S_DURATION "transition_ms"
+
+struct yeocam_preset {
+	const char *name;
+	int count, columns, rows, mirror;
+};
+
+extern const struct yeocam_preset yeocam_presets[];
+extern const int yeocam_preset_count;
+void yeocam_apply_preset(obs_source_t *grid, int index);
+int yeocam_match_preset(obs_data_t *settings);
+
+struct yeocam_status {
+	long count, index, bpm;
+	uint32_t length;
+	bool pulse, video_missing, video_inactive, audio_missing, muted, gap_limited, invalid_sequence;
+};
+
+void yeocam_grid_status(obs_source_t *grid, struct yeocam_status *status);
+void yeocam_grid_test_beat(obs_source_t *grid);
+
+#ifdef YEOCAM_DOCK
+void yeocam_dock_register(void);
+void yeocam_dock_unregister(void);
+#endif
 
 /* Anchor values 0..8 are a 3x3 grid read left to right, top to bottom. */
 #define YEOCAM_ANCHOR_CENTER 4

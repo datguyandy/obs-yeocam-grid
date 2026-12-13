@@ -48,8 +48,13 @@ change. Everything else in the scene (overlays, alerts, music) stays exactly whe
 At count 1 the grid looks exactly like the plain camera. When something happens, bump the
 count, then drop it back to 1.
 
-> Gap is applied around the outside too. Keep it `0` for the "normal cam" look, and use a
-> preset that sets a gap when you go multi-cam (the presets below do this).
+> For a full-size solo camera and spaced tiles, set **Tile count** to 1, enable
+> **Remove gap when resting on one tile**, and set **Gap** to the spacing you want.
+
+Open **Docks → Yeocam Grid** for live control. Select the grid, choose a preset and use
+**Edit sequence** to preview each layout before saving. **Test beat** affects the live grid.
+**Reset** goes back to the resting layout. For smooth changes, choose **Slide** or **Pop**
+under **Properties → Layout**. **Beat punch** adds a short zoom on each kick.
 
 ## The gift moment, fully automatic (beat sync)
 
@@ -88,6 +93,10 @@ on and off with the *Toggle beat sync* hotkey (or the `ToggleBeatSync` websocket
 the cam only dances when you want it to.
 
 ## Layout presets
+
+Dock and Properties presets keep your existing gap. Solo removes the gap only at rest.
+Fixed rows and columns remain visible under **Layout**. Set both to zero to restore automatic placement.
+The script presets below specify their own gap and overwrite it when applied.
 
 These are ready-made settings. Use them from hotkey-free tools
 (`examples/set-layout.mjs`), Streamer.bot, or any obs-websocket client with
@@ -272,10 +281,9 @@ The camera is still opened and decoded once, however many grids use it.
 - **Filters:** put colour correction, LUTs, background removal etc. on the **camera**, not the
   grid. They then run once and every tile gets them. Filters on the grid itself (for example
   a scroll or shake) apply to the whole grid.
-- **Changes are instant cuts.** There's no animated transition between counts yet. For a
-  softer change, put a short Fade or Luma Wipe stinger over it, or trigger on the beat so the
-  cut feels intentional.
-- **Performance:** the camera is rendered once per frame and each tile is one textured
-  quad, so 2 tiles and 64 tiles cost about the same.
+- **Transitions** default to Cut. Under **Layout**, try Slide or Pop to animate layout
+  changes. Beat punch zooms inside each tile on a beat.
+- **Performance** depends on source resolution, filters and the scene. Tiled views share a
+  camera texture per frame and submit the grid in one draw.
 - **Websocket security:** keep the obs-websocket password on. Streamer.bot and the example
   scripts both support it.

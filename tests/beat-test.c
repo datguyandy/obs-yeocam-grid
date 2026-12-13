@@ -152,6 +152,41 @@ int main(void)
 	run(&dance, 5.0f, 60, &b);
 	CHECK(yeocam_beat_seconds_since_sound(&b) < 0.1, "music timer: %.2f s", yeocam_beat_seconds_since_sound(&b));
 
+	CHECK(b.bpm > 110 && b.bpm < 130, "120 BPM estimate: %.2f", b.bpm);
+
+	/* Muting must advance the detector like an equivalent silent input. */
+	struct yeocam_beat muted = b;
+	float zeros[BLOCK] = {0};
+	const float *channels[] = {zeros};
+	for (int i = 0; i < 50; ++i) {
+		yeocam_beat_skip(&muted, BLOCK);
+		yeocam_beat_process(&b, channels, 1, BLOCK);
+	}
+	CHECK(muted.win_frames == b.win_frames && fabs(muted.time - b.time) < 1e-7, "muted timing");
+	CHECK(muted.history_pos == b.history_pos && muted.prev_energy == 0.0f, "muted history");
+
+	const double previous = muted.last_beat_time;
+	muted.win_bass = muted.win_full = 100.0f;
+	yeocam_beat_skip(&muted, muted.win_size - muted.win_frames);
+	CHECK(muted.last_beat_time == previous && muted.bpm == b.bpm, "muted window counted a beat");
+
+	/* Complete a strong onset after a missed beat, then after a long pause. */
+	const double periods[] = {1.0, 2.0, 0.1};
+	yeocam_beat_set_params(&b, 60, 50);
+	for (int i = 0; i < 3; i++) {
+		b.last_beat_time = b.time - periods[i];
+		b.win_bass = b.win_full = 10000;
+		b.win_frames = b.win_size - 1;
+		b.prev_energy = 0;
+		for (int j = 0; j < YEOCAM_BEAT_HISTORY; j++)
+			b.history[j] = 0;
+		CHECK(yeocam_beat_process(&b, channels, 1, 1) == 1, "synthetic onset %d", i);
+		if (!i)
+			CHECK(b.bpm > 110 && b.bpm < 130, "missed beat skewed estimate: %.2f", b.bpm);
+		else
+			CHECK(b.bpm == 0, "out-of-range tempo: %.2f", b.bpm);
+	}
+
 	printf(failures ? "%d failure(s)\n" : "all beat checks passed\n", failures);
 	return failures ? 1 : 0;
 }

@@ -106,8 +106,70 @@ int main(void)
 	p.src_w = 0.0f;
 	CHECK(yeocam_layout_compute(&p, t) == 0);
 	p = base();
+	p.count = 64;
+	p.gap = 120.0f;
+	CHECK(yeocam_safe_gap(&p) == 119.0f);
+	CHECK(yeocam_layout_compute(&p, t) == 64);
+	CHECK(t[63].h >= 1 && t[63].y + t[63].h <= p.out_h);
 	p.gap = 2000.0f;
-	CHECK(yeocam_layout_compute(&p, t) == 0);
+	p.zoom = 4.0f;
+	CHECK(yeocam_layout_compute(&p, t) == 64);
+	CHECK(t[0].sw && t[0].sh);
+	p.out_w = p.out_h = 1;
+	CHECK(yeocam_layout_compute(&p, t) == 64);
+	CHECK(t[0].w > 0 && t[0].h > 0);
+	p = base();
+	struct yeocam_tile previous = {.w = 1920, .h = 1080, .sw = 1920, .sh = 1080};
+	yeocam_layout_compute(&p, t);
+	yeocam_animate(t, 6, &previous, 1, YEOCAM_SLIDE, 0);
+	CHECK(t[0].w == 1920 && t[0].sw == 1920 && t[1].w == 0);
+	yeocam_layout_compute(&p, t);
+	yeocam_animate(t, 6, &previous, 1, YEOCAM_SLIDE, 0.5f);
+	CHECK(t[0].w > 640 && t[0].w < 1920 && t[1].w > 0);
+	yeocam_layout_compute(&p, t);
+	yeocam_animate(t, 6, &previous, 1, YEOCAM_POP, 0);
+	CHECK(t[0].w == 1920 && t[1].w == 0);
+	struct yeocam_tile outgoing[YEOCAM_MAX_TILES];
+	yeocam_layout_compute(&p, outgoing);
+	p.count = 1;
+	for (int mode = YEOCAM_SLIDE; mode <= YEOCAM_POP; mode++) {
+		for (int i = -1; i <= 100; ++i) {
+			yeocam_layout_compute(&p, t);
+			uint32_t draw =
+				yeocam_animate(t, 1, outgoing, 6, (enum yeocam_transition)mode, (float)i / 100.0f);
+			CHECK(draw == (i < 100 ? 6U : 1U));
+			for (uint32_t j = 0; j < draw; j++) {
+				CHECK(t[j].x >= 0 && t[j].y >= 0 && t[j].x + t[j].w <= 1920.001f &&
+				      t[j].y + t[j].h <= 1080.001f);
+				CHECK(t[j].sw && t[j].sh && t[j].sx + t[j].sw <= 1920 && t[j].sy + t[j].sh <= 1080);
+			}
+			if (i == 50)
+				CHECK(t[5].w > 0 && t[5].w < outgoing[5].w);
+		}
+	}
+	p.out_w = 640;
+	p.out_h = 360;
+	yeocam_layout_compute(&p, t);
+	yeocam_animate(t, 1, NULL, 0, YEOCAM_POP, 0.608f);
+	CHECK(t[0].x >= 0 && t[0].x + t[0].w <= 640 && t[0].y >= 0 && t[0].y + t[0].h <= 360);
+	yeocam_layout_compute(&p, t);
+	yeocam_animate(t, 1, NULL, 0, YEOCAM_SLIDE, -1);
+	CHECK(t[0].w == 0);
+	p.src_w = p.src_h = 1;
+	yeocam_layout_compute(&p, t);
+	yeocam_animate(t, 1, NULL, 0, YEOCAM_PUNCH, 0);
+	CHECK(t[0].sw == 1 && t[0].sh == 1);
+	p.count = 0;
+	CHECK(yeocam_safe_gap(&p) == 0);
+	p = base();
+	p.gap = -5;
+	CHECK(yeocam_safe_gap(&p) == 0);
+	yeocam_layout_compute(&p, t);
+	yeocam_animate(t, 6, &previous, 1, YEOCAM_PUNCH, 0);
+	CHECK(t[0].sw < 1280 && t[0].sh < 1080 && near(t[0].w, 640));
+	yeocam_layout_compute(&p, t);
+	yeocam_animate(t, 6, &previous, 1, YEOCAM_SLIDE, 1);
+	CHECK(near(t[0].w, 640) && t[0].sw == 1280);
 	p = base();
 	p.count = 500;
 	CHECK(yeocam_layout_compute(&p, t) == YEOCAM_MAX_TILES);
